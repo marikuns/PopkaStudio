@@ -87,10 +87,6 @@ powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Pop
 
 **PopkaWatch для iPhone** передаёт погоду и точное время на AMOLED 2.06 и 1.75 по Bluetooth. Собирается бесплатно в Xcode, со своим Apple ID. [Как поставить](docs/iphone-app.ru.md)
 
-## Приложение для Android
-
-**PopkaWatch для Android** (Android 10+) — то же приложение для телефонов: погода и время на часы, заряд и визиты часов на телефоне, Агент голосом. Исходники в `android/` (Kotlin + Compose), собирается Gradle и Android command-line tools. [Как собрать и поставить](docs/android-app.ru.md)
-
 ## Поддержать проект
 
 PopkaStudio бесплатная, а вот платы для неё — нет. Помочь можно через [GitHub Sponsors](https://github.com/sponsors/PopaSpinka), [Buy Me a Coffee](https://buymeacoffee.com/popaspinka) или [Boosty](https://boosty.to/popaspinka). [Подписка на YouTube](https://www.youtube.com/@PopaSpinka?sub_confirmation=1) бесплатна и тоже помогает.

@@ -156,8 +156,7 @@ static bool wxb_dev, wxb_dark_on;
 static uint16_t wxb_every_min;  // 0 — the watch's own (FN_WX_EVERY)
 // Its phone (2 Dec 2026, the user: "a Connections screen in Settings — Pair and Unpair, and it shows whether the phone
 // is linked: an easy way to connect a new device" — phone.h). The app sends its id in every answer ('P', 4 bytes, its
-// own random number, and a 5th byte: the phone's platform — 0 iPhone, 1 Android; an older app sends 4); the watch says
-// its side in every report ('L': the state and the id it keeps).
+// own random number); the watch says its side in every report ('L': the state and the id it keeps).
 // - open (a watch never bound): any phone is answered, the first with an id becomes its phone;
 // - paired: only its phone's answers are taken (an app without ids — any, when the watch was bound to one such);
 // - unpaired (Unpair on the watch): no visits at all till Pair — 120 s of advertising, the first phone that answers
@@ -167,7 +166,6 @@ enum { WXB_USUAL = 0, WXB_PAIRING = 1, WXB_BYE = 2, WXB_VOICE = 3 };  // a visit
 #define WXB_PAIR_S 120
 static uint8_t wxb_pst;
 static uint32_t wxb_pid;           // its phone's id (0 — any)
-static uint8_t wxb_pos;            // its phone's platform: 0 — iPhone (or an older app), 1 — Android
 static volatile uint8_t wxb_mode;  // the visit going on
 static volatile bool wxb_cancel;   // Cancel on the pairing screen: the window ends now
 static int wxb_report_n;        // the last report's bytes
@@ -216,7 +214,7 @@ static void wxb_load() {
   if (p.getUChar("n", 0)) p.remove("n"), p.remove("c"), LOG("wxble: the phone's old list of cities forgotten — the studio's\n");
 #endif
   wxb_dev = p.getBool("dev", false), wxb_dark_on = p.getBool("dark", false), wxb_every_min = p.getUShort("every", 0);
-  wxb_pst = p.getUChar("pst", WXB_OPEN), wxb_pid = p.getUInt("pid", 0), wxb_pos = p.getUChar("pos", 0);
+  wxb_pst = p.getUChar("pst", WXB_OPEN), wxb_pid = p.getUInt("pid", 0);
   const int n = p.getUChar("n", 0);
   struct { float lat, lon; char name[24]; } c[WX_MAX];
   if (n > 0 && n <= WX_MAX && p.getBytes("c", c, sizeof c[0] * n) == sizeof c[0] * n) {  // (the phone's cities: the watch's)
@@ -239,7 +237,7 @@ static void wxb_keep_settings() {
 static void wxb_keep_phone() {
   Preferences p;
   if (!p.begin("wxble", false)) return;
-  p.putUChar("pst", wxb_pst), p.putUInt("pid", wxb_pid), p.putUChar("pos", wxb_pos);
+  p.putUChar("pst", wxb_pst), p.putUInt("pid", wxb_pid);
   p.end();
 }
 
@@ -366,26 +364,21 @@ static int wxb_take(int &cities) {
   const uint32_t now = st_get32(p), got = st_get32(p);
   const int n = st_get8(p), ahead = st_get8(p), days = st_get8(p), flags = st_get8(p);
   (void)got;
-  {  // whose answer: the 'P' block — the phone's id and platform (none — an app without ids)
+  {  // whose answer: the 'P' block — the phone's id (none — an app without ids)
     const uint8_t *e = wxb_ans + wxb_ans_n, *b = wxb_ans + ST_HEAD + (status == ST_OK ? n * ST_CITY_BYTES : 0);
     bool has = false;
     uint32_t id = 0;
-    uint8_t pos = 0;  // (an answer without the platform byte is an iPhone)
     for (; b + 2 <= e && b + 2 + b[1] <= e; b += 2 + b[1])
-      if (b[0] == 'P' && b[1] >= 4) {
-        has = true, memcpy(&id, b + 2, 4);
-        if (b[1] >= 5) pos = b[6];  // (0 — iPhone or an older app, 1 — Android)
-      }
+      if (b[0] == 'P' && b[1] >= 4) has = true, memcpy(&id, b + 2, 4);
     if (wxb_mode == WXB_BYE) return -1;  // (nothing is taken from a phone being left)
     if (wxb_mode != WXB_PAIRING && wxb_pst == WXB_PAIRED && wxb_pid && id != wxb_pid) {
       LOG("wxble: another phone's answer (%s) — not taken\n", has ? "its id is not ours" : "no id");
       return -1;
     }
-    if (wxb_mode == WXB_PAIRING || wxb_pst != WXB_PAIRED || (!wxb_pid && id) || pos != wxb_pos) {
-      if (wxb_pst != WXB_PAIRED || wxb_pid != id || wxb_pos != pos) {
-        wxb_pst = WXB_PAIRED, wxb_pid = id, wxb_pos = pos, wxb_keep_phone();
-        LOG("wxble: paired with the phone (%s, %s)\n", id ? "its id kept" : "an app without ids",
-            pos ? "Android" : "iPhone");
+    if (wxb_mode == WXB_PAIRING || wxb_pst != WXB_PAIRED || (!wxb_pid && id)) {
+      if (wxb_pst != WXB_PAIRED || wxb_pid != id) {
+        wxb_pst = WXB_PAIRED, wxb_pid = id, wxb_keep_phone();
+        LOG("wxble: paired with the phone (%s)\n", id ? "its id kept" : "an app without ids");
       }
     }
   }
@@ -852,7 +845,6 @@ static void wxb_start(const char *why, int window_s = WXB_WINDOW_S, bool force =
 static int wxb_pair_state() {  // 0 — no phone, 1 — looking for one, 2 — paired
   return wxb_pair_want || (wxb_busy && wxb_mode == WXB_PAIRING) ? 1 : wxb_pst == WXB_PAIRED ? 2 : 0;
 }
-static int wxb_phone_os() { return wxb_pos; }  // the paired phone's platform (pair_state 2): 0 — iPhone, 1 — Android
 static int wxb_pair_left_s() {  // the pairing window's seconds left
   if (!(wxb_busy && wxb_mode == WXB_PAIRING)) return WXB_PAIR_S;
   return max(0, wxb_window_s - (int)((esp_timer_get_time() - wxb_busy_us) / 1000000));
@@ -1053,7 +1045,6 @@ static inline int wxb_pair_state() {
 static inline int wxb_pair_left_s() { return max(0, 120 - (int)((halo_ms() - wxb_demo_ms) / 1000)); }
 static inline int wxb_since_min() { return wxb_demo == 2 ? (int)((halo_ms() - wxb_demo_ms) / 60000) : -1; }
 static inline int wxb_pair_fails() { return 0; }
-static inline int wxb_phone_os() { return 0; }
 static inline void wxb_pair() { wxb_demo = 1, wxb_demo_ms = halo_ms(); }
 static inline void wxb_pair_cancel() { wxb_demo = 0; }
 static inline void wxb_unpair() { wxb_demo = 0; }
@@ -1062,7 +1053,6 @@ static inline int wxb_pair_state() { return 0; }
 static inline int wxb_pair_left_s() { return 0; }
 static inline int wxb_since_min() { return -1; }
 static inline int wxb_pair_fails() { return 0; }
-static inline int wxb_phone_os() { return 0; }
 static inline void wxb_pair() {}
 static inline void wxb_pair_cancel() {}
 static inline void wxb_unpair() {}
