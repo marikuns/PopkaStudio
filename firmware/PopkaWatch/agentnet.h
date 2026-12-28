@@ -304,6 +304,7 @@ static void wxv_stop() {  // the Agent left (a tap, another screen): no more of 
   an_mic = false, an_want = false, an_flush = an_hush = true;
 }
 static int wxv_failed() { return an_fail; }
+static bool wxv_speaking() { return false; }
 static bool wxv_linked() { return an_link_ms != 0; }
 static bool wxv_read(uint16_t &qseq, char *q, int &qn, bool &qdone, uint16_t &aseq, char *a, int &an, bool &adone) {
   if (!an_tx) return false;

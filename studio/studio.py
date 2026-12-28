@@ -2163,6 +2163,33 @@ def ascii_name(name):
     return "".join(c for c in s if " " <= c <= "~").strip()[:23]
 
 
+_CYRILLIC_LATIN = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh",
+    "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
+    "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts",
+    "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu",
+    "я": "ya", "і": "i", "ї": "yi", "є": "ye", "ґ": "g", "ў": "u",
+}
+
+
+def has_cyrillic(text):
+    """Is it a Russian (or other Cyrillic) name? Open-Meteo's geocoding wants language=ru for those."""
+    return any("\u0400" <= c <= "\u04FF" for c in str(text or ""))
+
+
+def translit_latin(text):
+    """Cyrillic to Latin for the watch's font: Пятигорск -> Pyatigorsk, Ессентуки -> Yessentuki."""
+    out = []
+    for c in str(text or ""):
+        lat = _CYRILLIC_LATIN.get(c.lower())
+        if lat is None:
+            out.append(c)
+        else:
+            out.append(lat[:1].upper() + lat[1:] if c.isupper() else lat)
+    s = "".join(out)
+    return s[:1].upper() + s[1:] if s and s[0].islower() else s
+
+
 def kind_of(wmo):
     """Open-Meteo's sky (a WMO code) as one of the watch's four icons (weather.h: wx_kind_of — the same)."""
     wmo = int(wmo if wmo is not None else 3)
@@ -2199,12 +2226,16 @@ def geo_search(q):
                  "lat": float(pl["latitude"]), "lon": float(pl["longitude"])} for pl in d.get("places", [])[:5]]
     if len(q) < 2:
         return []
-    d = fetch_json("https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&format=json&name="
+    # Open-Meteo's geocoder indexes local names under language=ru: "Пятигорск" is empty with language=en
+    lang = "ru" if has_cyrillic(q) else "en"
+    d = fetch_json("https://geocoding-api.open-meteo.com/v1/search?count=8&language=" + lang + "&format=json&name="
                    + urllib.parse.quote(q))
     out = []
     for r in d.get("results", []):
         where = ", ".join(x for x in (r.get("admin1"), r.get("country")) if x)
-        out.append({"name": ascii_name(r.get("name")) or r.get("name", ""), "where": where,
+        raw = str(r.get("name", ""))
+        name = ascii_name(translit_latin(raw)) if has_cyrillic(raw) else (ascii_name(raw) or raw)
+        out.append({"name": name, "where": where,
                     "lat": float(r["latitude"]), "lon": float(r["longitude"])})
     return out
 
