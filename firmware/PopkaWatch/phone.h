@@ -3,8 +3,9 @@
 // steps). Three states, by wxble.h's wxb_pair_state():
 //   no phone — the three steps to do on the phone, the button Pair;
 //   looking  — steps 1 and 2 ticked, a bar of the 120 s window and the time left, the button Cancel;
-//   paired   — a big tick, "Paired with iPhone", when the phone answered last, the button Unpair (a second tap within
-//              3 s does it: Unpair is not undone from the watch alone).
+//   paired   — a big tick, "Paired with iPhone" or "Paired with Android" (the phone's answer says which), when the
+//              phone answered last, the button Unpair (a second tap within 3 s does it: Unpair is not undone from the
+//              watch alone).
 // A layer of a screen of its own (FL_PHONE), as Pomodoro: the editor adds its card to the gallery when System → App is
 // turned on. Three glasses: the 2.06 held tall (410 x 502), held wide (502 x 410), the round boards (466).
 // Included from settings.h (before wxble.h — its functions are named here first).
@@ -14,6 +15,7 @@ static int wxb_pair_state();
 static int wxb_pair_left_s();
 static int wxb_since_min();
 static int wxb_pair_fails();
+static int wxb_phone_os();  // 0 — iPhone, 1 — Android
 static void wxb_pair();
 static void wxb_pair_cancel();
 static void wxb_unpair();
@@ -134,7 +136,7 @@ static HaloSpringK K_PH;
 static int ph_state = -1;     // the state on screen
 static bool ph_armed;
 static uint32_t ph_sure_ms;   // Unpair tapped once: till when the second tap does it (0 — not asked)
-static float ph_mid_title, ph_mid_24, ph_mid_28, ph_mid_ic22, ph_mid_ic60;
+static float ph_mid_title, ph_mid_24, ph_mid_28, ph_mid_28_android, ph_mid_ic22, ph_mid_ic60;
 static char ph_time_s[8], ph_line_s[64];  // (UTF-8: a Russian letter 2 bytes)
 static const char *const PH_STEPS[3] = {"Open PopkaWatch", "Tap Pair here", "Pick this watch"};
 static const char *const PH_STEPS_RU[3] = {"Открыть PopkaWatch", "Связать на часах", "Выбрать эти часы"};
@@ -147,6 +149,7 @@ static void phone_build() {
   ph_mid_title = halo_text_mid(gl_title, "Pair a phone");
   ph_mid_24 = halo_text_mid(gl_t24, "Open PopkaWatch 0123456789");
   ph_mid_28 = halo_text_mid(gl_ph_t28, "Paired with iPhone");
+  ph_mid_28_android = halo_text_mid(gl_ph_t28, "Paired with Android");
   ph_mid_ic22 = halo_text_mid(gl_ph_ic22, PH_CHECK);
   ph_mid_ic60 = halo_text_mid(gl_ph_ic60, PH_CHECK);
 }
@@ -256,7 +259,10 @@ static void phone_layout(const HaloView &view) {
     else if (since < 1) snprintf(ph_line_s, sizeof ph_line_s, "%s", PH_TR("Updated just now", "Связь только что"));
     else if (since < 60) snprintf(ph_line_s, sizeof ph_line_s, PH_TR("Updated %d min ago", "Связь %d мин назад"), since);
     else snprintf(ph_line_s, sizeof ph_line_s, PH_TR("Updated %d h ago", "Связь %d ч назад"), since / 60);
-    ph_text(gl_ph_t28, PH_TR("Paired with iPhone", "Связан с iPhone"), ph_mid_28, PH_L_AL, PH_L_X, PH_L1_Y, GL_TEXT, &halo_black);
+    const bool os_android = wxb_phone_os() == 1;  // the phone's answer says which app it is
+    ph_text(gl_ph_t28,
+            os_android ? PH_TR("Paired with Android", "Связан с Android") : PH_TR("Paired with iPhone", "Связан с iPhone"),
+            os_android ? ph_mid_28_android : ph_mid_28, PH_L_AL, PH_L_X, PH_L1_Y, GL_TEXT, &halo_black);
     ph_text(gl_t24, ph_line_s, ph_mid_24, PH_L_AL, PH_L_X, PH_L2_Y, sure ? PH_BAD : GL_DIM, &halo_black);
   }
   // The button, the whole width: Pair (filled), Cancel (quiet), Unpair (quiet, red words; asked again — filled red).

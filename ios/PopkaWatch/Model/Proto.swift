@@ -11,7 +11,8 @@
 // the developer settings (always, last). Numbers little-endian.
 //
 // Whose watch (2 Dec 2026: the watch's Phone screen — Pair, Unpair): the answer carries 'P' — this phone's id (4 bytes,
-// its own random number, kept); the report carries 'L' — the watch's side: 0 open (any phone), 1 paired, 2 pairing now,
+// its own random number, kept) and its platform (5th byte: 0 iPhone, 1 Android; the watch says "Paired with iPhone" or
+// "Paired with Android"); the report carries 'L' — the watch's side: 0 open (any phone), 1 paired, 2 pairing now,
 // 3 goodbye (Unpair on the watch: forget it), and the id of the phone it keeps. A paired watch takes only its phone's
 // answers; Unpair on the watch ends its visits till Pair there.
 import CoreBluetooth
@@ -25,6 +26,7 @@ enum Link {
   static let voice = CBUUID(string: "8B3C0104-7A1E-4B5D-9C2F-504F504B5354")  // the watch notifies its voice
   static let text = CBUUID(string: "8B3C0105-7A1E-4B5D-9C2F-504F504B5354")   // the phone writes the words
   static let version: UInt8 = 1
+  static let platform: UInt8 = 0  // the answer's 'P' block, 5th byte: 0 — iPhone, 1 — Android
   static let ahead = 24  // WX_AHEAD
   static let days = 7    // WX_DAYS
   static let maxCities = 6  // WX_MAX
@@ -183,7 +185,7 @@ enum Answer {
         w.bytes(name + Array(repeating: 0, count: 24 - name.count))
       }
     }
-    w.u8(Int(UInt8(ascii: "P"))); w.u8(4); w.u32(Link.phoneID)  // 'P': whose answer this is
+    w.u8(Int(UInt8(ascii: "P"))); w.u8(5); w.u32(Link.phoneID); w.u8(Int(Link.platform))  // 'P': whose answer this is (and the platform)
     // 'C' (always, last): minutes between visits (u16, 0 — the watch's own), flags (bit 0 — also while dark), 0
     let every = min(max(dev.every, 0), 0xFFFF)
     w.u8(Int(UInt8(ascii: "C"))); w.u8(4)

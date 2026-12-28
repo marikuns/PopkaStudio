@@ -21,6 +21,9 @@
 //   'Q' [final bytes u16] [UTF-8] — the question as heard so far (the final part, then the words still guessed)
 //   'F'                           — the question is final (Soniox's stream ended)
 //   'A' [UTF-8]                   — more of the answer (appended)
+//   'V' [predictor i16] [index u8] [nibbles] — the answer's voice, 16 kHz IMA ADPCM (the same coder as the voice
+//                                   above, low nibble first; each packet stands alone); played through the speaker
+//                                   as it comes, before 'Z' so the visit stays up while it arrives
 //   'Z' [seconds u8, optional]    — the answer is whole (and stays this long once typed out: a route is under it —
 //                                   the round G with the map, 21 Dec 2026; none — talk.h's 16)
 //   'X' [UTF-8]                   — it failed (no key, no network…): the reason, shown as the answer
@@ -57,6 +60,13 @@
 #endif
 #define WXV_Q_MAX 640          // the question's bytes (UTF-8)
 #define WXV_A_MAX 1400         // the answer's
+#ifdef HALO_NO_SPEAKER
+#define WXV_SPEAKER 0
+#else
+#define WXV_SPEAKER 1
+#endif
+#define WXV_SPK (1 << 18)      // the answer's voice kept (16 s at 16 kHz, 512 KB of PSRAM): the ring of the speaker
+#define WXV_SPK_PRE 1600       // samples buffered before the speaker starts (0.1 s)
 #if WXB_CALL_S
 #define WXV_NOPHONE_S 30       // (the call's time in it)
 #else
@@ -80,6 +90,14 @@ static volatile int8_t wxv_fail; // 0, 1 — no phone came, 2 — the link was l
 static volatile int wxv_rate;
 static int16_t *wxv_ring;
 static volatile uint32_t wxv_w, wxv_r;  // samples written (the microphones), sent
+#if WXV_SPEAKER
+static int16_t *wxv_spk;                // the answer's voice from the phone (16 kHz PCM, PSRAM)
+static uint32_t wxv_sw, wxv_sr;         // samples written by the phone, read by the speaker
+static uint32_t wxv_sfrac;              // fractional read position when the speaker's rate is not 16 kHz
+static volatile bool wxv_spk_on, wxv_spk_playing;
+static uint32_t wxv_spk_packets, wxv_spk_samples, wxv_spk_lost;
+static portMUX_TYPE wxv_spk_mux = portMUX_INITIALIZER_UNLOCKED;  // (the BLE task, the audio task and a new press)
+#endif
 static uint32_t wxv_t0;                // the session's start (ms)
 static uint32_t wxv_up_ms;             // let go (ms)
 static BLECharacteristic *wxv_ch, *wxv_tx_ch;
@@ -124,12 +142,112 @@ static inline uint8_t wxv_nibble(int s) {
   return (uint8_t)code;
 }
 
+// ---------- the answer's voice: the phone's speech through the speaker (sound.h snd_fill, the audio task) ----------
+#if WXV_SPEAKER
+// One packet: the header predictor and step index (before the first nibble), then the nibbles (low first), the same
+// IMA ADPCM the watch sends the phone. Played from the PSRAM ring; a packet lost costs only its own 60 ms.
+static int wxv_spk_fill(int16_t *out, int n) {
+  portENTER_CRITICAL(&wxv_spk_mux);
+  if (!wxv_spk_on || !wxv_spk) {
+    portEXIT_CRITICAL(&wxv_spk_mux);
+    return 0;
+  }
+  uint32_t sw = wxv_sw, sr = wxv_sr;
+  if (!wxv_spk_playing) {
+    if (sw - sr < WXV_SPK_PRE) {
+      portEXIT_CRITICAL(&wxv_spk_mux);
+      return 0;
+    }
+    wxv_spk_playing = true;
+  }
+  const int rate = snd_rate > 0 ? snd_rate : 16000;
+  int k = 0;
+  if (rate == 16000) {
+    const int m = (int)min<uint32_t>(sw - sr, (uint32_t)n);
+    for (int i = 0; i < m; i++) out[i] = wxv_spk[(sr + i) & (WXV_SPK - 1)];
+    sr += m, k = m;
+  } else {
+    const uint32_t step = ((uint32_t)16000 << 16) / (uint32_t)rate;
+    uint32_t f = wxv_sfrac;
+    while (k < n) {
+      const uint32_t i = sr + (f >> 16);
+      if (i + 1 >= sw) break;
+      const uint32_t fr = f & 0xFFFF;
+      const int32_t a = wxv_spk[i & (WXV_SPK - 1)], b = wxv_spk[(i + 1) & (WXV_SPK - 1)];
+      out[k++] = (int16_t)(a + (((b - a) * (int32_t)fr) >> 16));
+      f += step;
+      sr += f >> 16;
+      f &= 0xFFFF;
+    }
+    wxv_sfrac = f;
+  }
+  if (k <= 0) {  // (the ring ran dry or the stream ended: wait for the next prebuffer, or stop)
+    if (sw - sr < 2) sr = sw, wxv_sfrac = 0, wxv_spk_playing = false;
+  }
+  wxv_sr = sr;
+  portEXIT_CRITICAL(&wxv_spk_mux);
+  return k;
+}
+static void wxv_spk_took(const uint8_t *m, int n) {
+  if (!wxv_want || wxv_mic) return;  // (not while listening or after the session ended: a late packet of the last answer)
+  if (!wxv_spk) wxv_spk = (int16_t *)heap_caps_malloc(WXV_SPK * 2, MALLOC_CAP_SPIRAM);
+  if (!wxv_spk || n < 5) return;
+  portENTER_CRITICAL(&wxv_spk_mux);
+  const uint32_t sw = wxv_sw;
+  uint32_t w = sw;
+  const uint32_t sr = wxv_sr;
+  int pred = (int16_t)(m[1] | m[2] << 8), idx = min((int)m[3], 88);
+  for (int i = 4; i < n; i++) {
+    const uint8_t byte = m[i];
+    for (int k = 0; k < 2; k++) {
+      const int nib = k ? byte >> 4 : byte & 15, step = WXV_STEP[idx];
+      int diff = step >> 3;
+      if (nib & 1) diff += step >> 2;
+      if (nib & 2) diff += step >> 1;
+      if (nib & 4) diff += step;
+      pred = constrain(nib & 8 ? pred - diff : pred + diff, -32768, 32767);
+      idx = constrain(idx + WXV_IDX[nib & 7], 0, 88);
+      if (w - sr >= WXV_SPK) { wxv_spk_lost++; continue; }  // (the ring is full: never happens for a watch answer)
+      wxv_spk[w++ & (WXV_SPK - 1)] = (int16_t)pred;
+    }
+  }
+  wxv_sw = w;
+  wxv_spk_on = true, wxv_spk_packets++, wxv_spk_samples += w - sw;
+  portEXIT_CRITICAL(&wxv_spk_mux);
+}
+static void wxv_spk_clear() {
+  portENTER_CRITICAL(&wxv_spk_mux);
+  wxv_spk_on = false, wxv_spk_playing = false;
+  wxv_sw = wxv_sr = wxv_sfrac = 0;
+  portEXIT_CRITICAL(&wxv_spk_mux);
+}
+static void wxv_spk_kick() {  // (the voice task: the speaker on, once, when the first packets came)
+  if (wxv_spk_on && snd_phone != wxv_spk_fill) {
+    snd_phone = wxv_spk_fill;
+    snd_begin(16000);
+    LOG("voice: the answer's voice — speaker at %d Hz\n", snd_rate > 0 ? snd_rate : 16000);
+  }
+}
+static bool wxv_speaking() {
+  portENTER_CRITICAL(&wxv_spk_mux);
+  const bool on = wxv_spk_on && (wxv_spk_playing || wxv_sw != wxv_sr);
+  portEXIT_CRITICAL(&wxv_spk_mux);
+  return on;
+}
+#else
+static bool wxv_speaking() { return false; }
+#endif
+
 // ---------- Bluetooth ----------
 class WxvVoiceSub : public BLECharacteristicCallbacks {
   void onSubscribe(BLECharacteristic *, ble_gap_conn_desc *, uint16_t v) override { wxv_sub = v & 1; }
 };
 static void wxv_took(const uint8_t *m, int n) {  // a whole message from the phone
   if (n < 1 || !wxv_tx) return;
+#if WXV_SPEAKER
+  if (m[0] == 'V') return wxv_spk_took(m, n);  // (its own PSRAM ring, wxv_spk_mux; not under wxv_mux)
+#endif
+  if (m[0] == 'Z' && wxv_mic) return;  // (a late finalize of the last answer while the finger already holds a new one)
   WxvText &T = *wxv_tx;
   const uint32_t ms = millis() - wxv_t0;
   portENTER_CRITICAL(&wxv_mux);
@@ -207,6 +325,9 @@ static void wxv_run() {
   static uint8_t pk[248];
   wxv_pred = 0, wxv_index = 0;
   while (wxv_want) {
+#if WXV_SPEAKER
+    wxv_spk_kick();  // (the answer's voice from the phone: the speaker on at its first packets)
+#endif
     // the microphones: on while the finger holds
     if (wxv_mic && !mic && !wxv_fail) {
       const int r = halo_mic_begin(WXV_RATE);
@@ -299,6 +420,9 @@ static void wxv_run() {
     }
     vTaskDelay(pdMS_TO_TICKS(10));
   }
+#if WXV_SPEAKER
+  wxv_spk_kick();  // (the answer's last packets and 'Z' in the same burst: the speaker still comes on)
+#endif
   if (mic) halo_mic_end();
   if (told && !wxv_answered && wxb_linked) {  // (dropped or left before the answer: the phone closes Soniox)
     const uint8_t c = 'C';
@@ -336,6 +460,10 @@ static bool wxv_arm() {
     for (int i = 0; i < 12 && wxv_task_on; i++) vTaskDelay(pdMS_TO_TICKS(5));
     if (wxv_task_on) return LOG("voice: the last one still ending\n"), false;
   }
+#if WXV_SPEAKER
+  wxv_spk_clear();  // (a new question stops the last answer's voice)
+  wxv_spk_packets = wxv_spk_samples = wxv_spk_lost = 0;
+#endif
   if (!wxv_ring) wxv_ring = (int16_t *)heap_caps_malloc(WXV_RING * 2, MALLOC_CAP_SPIRAM);
   if (!wxv_tx) wxv_tx = (WxvText *)heap_caps_calloc(1, sizeof(WxvText), MALLOC_CAP_SPIRAM);
   if (!wxv_in) wxv_in = (uint8_t *)heap_caps_malloc(WXV_Q_MAX + WXV_A_MAX + 8, MALLOC_CAP_SPIRAM);
@@ -394,8 +522,11 @@ static void wxv_letgo() {
   if (!wxv_mic) return;
   wxv_mic = false, wxv_up_ms = millis();
 }
-static void wxv_stop() {  // the Agent left (a tap, Always On): no more of it
+static void wxv_stop() {  // the Agent left (a tap, Always On): no more of it, its voice too
   wxv_mic = false, wxv_want = false, wxv_pending = false;
+#if WXV_SPEAKER
+  wxv_spk_clear();
+#endif
 }
 static int wxv_failed() { return wxv_fail; }
 static float wxv_stay() { return wxv_stay_s; }

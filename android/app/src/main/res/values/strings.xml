@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PopkaWatch</string>
+    <string name="back">Back</string>
+
+    <!-- notifications / service -->
+    <string name="channel_link_name">Watch link</string>
+    <string name="channel_link_desc">Keeps the Bluetooth link ready for the watch’s visits</string>
+    <string name="service_title">PopkaWatch</string>
+    <string name="service_text">Waiting for your watch to visit</string>
+    <string name="channel_battery_name">Watch battery</string>
+    <string name="channel_battery_desc">Low battery alerts from your watch</string>
+    <string name="low_battery_title">PopkaWatch battery %1$d %%</string>
+    <string name="low_battery_body_hours">About %1$d h left — time to charge it.</string>
+    <string name="low_battery_body">Time to charge it.</string>
+
+    <!-- model / link notes -->
+    <string name="tap_to_update">Tap your watch to update it</string>
+    <string name="no_answer">The watch didn’t answer. Tap its screen to wake it, then tap Connect again.</string>
+    <string name="watch_unpaired">The watch was unpaired. To link it again: on the watch open Phone and tap Pair.</string>
+    <string name="others_watch">This watch is paired with another phone. On the watch open Phone, tap Unpair, then Pair.</string>
+
+    <!-- first run -->
+    <string name="first_run_find">Find your watch</string>
+    <string name="first_run_all_set">All set</string>
+    <string name="first_run_all_set_sub">The phone will keep the watch’s weather and time fresh.</string>
+    <string name="first_run_continue">Continue</string>
+    <string name="first_run_demo">Try the demo</string>
+    <string name="first_run_hint_default">Keep PopkaWatch close. On the watch open Phone and tap Pair — or tap its screen to wake it.</string>
+    <string name="first_run_hint_no_bt">This device has no Bluetooth. Try the demo instead.</string>
+    <string name="first_run_hint_unauthorized">Allow Nearby devices (Bluetooth) and Location for PopkaWatch in Android Settings → Apps → PopkaWatch → Permissions.</string>
+    <string name="first_run_hint_off">Turn Bluetooth on to find your watch.</string>
+    <string name="first_run_nearby">NEARBY</string>
+    <string name="signal_strong">strong signal</string>
+    <string name="signal_good">good signal</string>
+    <string name="signal_weak">weak signal</string>
+    <string name="connect">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="first_run_searching">Looking for watches…</string>
+    <string name="first_run_not_looking">Not looking</string>
+    <string name="first_run_note">Android asks once for Bluetooth and location. The watch must be awake: tap its screen.</string>
+    <string name="enable_bluetooth">Turn on Bluetooth</string>
+    <string name="allow_permissions">Allow permissions</string>
+
+    <!-- home -->
+    <string name="settings_cd">Settings</string>
+    <string name="link_bt_off">Bluetooth is off</string>
+    <string name="link_bt_not_allowed">Bluetooth not allowed</string>
+    <string name="link_no_bt">No Bluetooth</string>
+    <string name="link_connected_now">Connected · now</string>
+    <string name="updating">Updating…</string>
+    <string name="link_no_watch_yet">No watch yet</string>
+    <string name="link_waiting">Waiting for the watch</string>
+    <string name="link_connected_ago">Connected · %1$s</string>
+    <string name="link_not_seen">Not seen · %1$s</string>
+    <string name="demo_badge">Demo</string>
+    <string name="charging">Charging</string>
+    <string name="on_usb">On USB</string>
+    <string name="last_run">%1$s last run</string>
+    <string name="on_battery">%1$s on battery</string>
+    <string name="waiting_for_watch">Waiting for the watch</string>
+    <string name="on_battery_short">On battery</string>
+    <string name="full_lasts">full lasts %1$d h</string>
+    <string name="left_hours">%1$d h left</string>
+    <string name="left_days">%1$d d %2$d h left</string>
+    <string name="visits_title">Visits · 24 h</string>
+    <string name="visits_one">1 visit</string>
+    <string name="visits_many">%1$d visits</string>
+    <string name="battery_chart">Battery chart</string>
+    <string name="battery_unknown">Battery not known</string>
+    <string name="battery_percent_a11y">Battery %1$d percent</string>
+    <string name="chart_empty_no_watch">The chart fills in as the watch checks in.</string>
+    <string name="chart_empty_next">The chart starts at the next visit.</string>
+    <string name="now">now</string>
+    <string name="updated_ago">Updated %1$s</string>
+    <string name="updated_ago_pct">Updated %1$s · %2$d %%</string>
+
+    <!-- watch screen -->
+    <string name="nav_settings">Settings</string>
+    <string name="nav_watch">Watch</string>
+    <string name="nav_developer">Developer</string>
+    <string name="section_watch">Watch</string>
+    <string name="section_about">About</string>
+    <string name="about_app">App</string>
+    <string name="about_firmware">Watch firmware</string>
+    <string name="leave_demo">Leave the Demo</string>
+    <string name="leave_demo_footer">The demo shows a made-up watch. The weather is real.</string>
+    <string name="status_demo_watch">Demo watch</string>
+    <string name="status_not_paired">Not paired</string>
+    <string name="status_waiting">Waiting for the watch</string>
+    <string name="watch_signal">Signal</string>
+    <string name="watch_battery">Battery</string>
+    <string name="watch_last_exchange">Last exchange</string>
+    <string name="watch_next">Next</string>
+    <string name="watch_firmware">Firmware</string>
+    <string name="firmware_popka">PopkaStudio %1$s</string>
+    <string name="sync_now">Sync Now</string>
+    <string name="watch_footer_demo">The demo watch answers at once. A real one turns Bluetooth on only to visit the phone: when you tap or raise it, every 15 minutes while worn, hourly when it lies still.</string>
+    <string name="watch_footer_real">The watch turns Bluetooth on only to visit the phone — when you tap or raise it, every 15 minutes while worn, hourly when it lies still, and on the cable, low battery or 10,000 steps. The phone can’t call it: Sync Now gets fresh weather for its next visit.</string>
+    <string name="forget_this_watch">Forget This Watch</string>
+    <string name="forget">Forget</string>
+    <string name="forget_title">Forget this watch?</string>
+    <string name="forget_message">The phone stops giving it the weather. You can pair it again.</string>
+    <string name="battery_value">%1$s · %2$s V</string>
+    <string name="battery_pct">%1$d %%</string>
+    <string name="battery_pct_charging">%1$d %% · charging</string>
+    <string name="exchange_value">%1$s · %2$.1f s</string>
+    <string name="next_soon">soon</string>
+    <string name="next_near">when it is near</string>
+    <string name="next_within">within %1$d min</string>
+    <string name="next_within_if_worn">within %1$d min if worn</string>
+    <string name="next_rule_same">every %1$d min, worn or lying still%2$s</string>
+    <string name="next_rule_diff">every %1$d min worn%2$s · hourly lying still</string>
+    <string name="next_marker"> (Developer)</string>
+    <string name="signal_dbm">%1$s dBm</string>
+
+    <!-- developer -->
+    <string name="dev_summary_reports">Reports</string>
+    <string name="dev_summary_dark">Dark</string>
+    <string name="dev_reports_toggle">Developer reports</string>
+    <string name="dev_visit_every">Visit every</string>
+    <string name="dev_watch_default">Watch default (15 min)</string>
+    <string name="dev_minutes">%1$d min</string>
+    <string name="dev_also_dark">Also while dark</string>
+    <string name="dev_reports_section">Reports</string>
+    <string name="dev_reports_footer">Visit every replaces the watch’s 15 min while worn; Also while dark uses it instead of hourly. Takes effect at the watch’s next visit.</string>
+    <string name="dev_last_report">Last report</string>
+    <string name="dev_received">Received</string>
+    <string name="dev_copy">Copy</string>
+    <string name="dev_copied">Copied</string>
+    <string name="dev_share">Share</string>
+    <string name="dev_no_report">No developer report yet — turn reports on; it comes with the watch’s next visit.</string>
+    <string name="dev_visits_section">Visits · %1$d</string>
+    <string name="dev_no_visits">No visits yet.</string>
+    <string name="dev_files_footer">The files are in the app’s shared folder (Android/data/com.popaspinka.popkawatch/files). Use Share below or adb pull.</string>
+    <string name="dev_none_yet">none yet</string>
+    <string name="dev_today">Today</string>
+    <string name="dev_yesterday">Yesterday</string>
+
+    <!-- relative times -->
+    <string name="time_just_now">just now</string>
+    <string name="time_min_ago">%1$d min ago</string>
+    <string name="time_h_ago">%1$d h ago</string>
+    <string name="time_d_ago">%1$d d ago</string>
+    <string name="span_m">%1$d m</string>
+    <string name="span_hm">%1$d h %2$d m</string>
+    <string name="span_dh">%1$d d %2$d h</string>
+    <string name="share_chooser">Share %1$s</string>
+
+    <!-- voice agent -->
+    <string name="section_agent">Agent</string>
+    <string name="voice_agent_title">Voice agent</string>
+    <string name="voice_journal_title">Agent journal</string>
+    <string name="voice_journal_count">%1$d entries</string>
+    <string name="voice_journal_empty">No voice sessions yet. Hold the watch face to ask the Agent.</string>
+    <string name="journal_copy">Copy</string>
+    <string name="journal_copied">Copied</string>
+    <string name="journal_share">Share</string>
+    <string name="journal_clear">Clear</string>
+    <string name="journal_clear_title">Clear the journal?</string>
+    <string name="journal_clear_message">All Agent journal entries will be removed.</string>
+    <string name="voice_engine_label">Engine</string>
+    <string name="voice_stt_section">Speech recognition</string>
+    <string name="voice_stt_soniox">Soniox (cloud)</string>
+    <string name="voice_stt_android">Android speech recognition</string>
+    <string name="voice_soniox_key">Soniox API key</string>
+    <string name="voice_soniox_key_hint">Empty — uses soniox.key from the app folder</string>
+    <string name="voice_language">Recognition language</string>
+    <string name="voice_language_hint">ru-RU or en-US</string>
+    <string name="voice_android_note">Uses Google’s on-device ML Kit speech recognition (Basic mode, Android 12+) with the watch’s audio; the language model may download on first use. No microphone permission is needed for the watch’s audio in this mode.</string>
+    <string name="voice_android_old">ML Kit speech recognition needs Android 12 (API 31); the system SpeechRecognizer fallback needs Android 13.</string>
+    <string name="voice_android_on_device">Use ML Kit on-device recognition</string>
+    <string name="voice_android_on_device_note">ML Kit takes the watch’s audio through a pipe without the phone’s system recognizer and works in the background. Turn it off only to use the platform SpeechRecognizer (needs Android 13+ and a recognizer that supports EXTRA_AUDIO_SOURCE).</string>
+    <string name="voice_llm_section">Answer provider</string>
+    <string name="voice_llm_ollama">Ollama</string>
+    <string name="voice_llm_openai">OpenAI-compatible API</string>
+    <string name="voice_llm_opencode">OpenCode server</string>
+    <string name="voice_base_url_ollama">Ollama URL</string>
+    <string name="voice_base_url_ollama_hint">http://192.168.1.10:11434</string>
+    <string name="voice_model_ollama">Ollama model</string>
+    <string name="voice_model_ollama_hint">gemma3:4b</string>
+    <string name="voice_ollama_note">If a field is empty, agent.json in the app folder is used.</string>
+    <string name="voice_base_url_openai">Base URL</string>
+    <string name="voice_base_url_openai_hint">https://api.openai.com/v1</string>
+    <string name="voice_api_key">API key</string>
+    <string name="voice_api_key_hint">Bearer token (OpenClaw gateway token)</string>
+    <string name="voice_model_openai">Model</string>
+    <string name="voice_model_openai_hint">gpt-4o-mini or openclaw/default</string>
+    <string name="voice_preset_openai">OpenAI preset</string>
+    <string name="voice_preset_openclaw">OpenClaw preset</string>
+    <string name="voice_openai_note">Any OpenAI-compatible /v1/chat/completions endpoint works: OpenAI, OpenRouter, a local server, or OpenClaw.</string>
+    <string name="voice_openclaw_note">OpenClaw: enable gateway.http.endpoints.chatCompletions.enabled, Base URL http://&lt;computer&gt;:18789/v1, API key = gateway token, Model openclaw/default; let the gateway listen on your LAN/VPN (gateway.bind). It has owner access to the gateway — never expose it to the internet.</string>
+    <string name="voice_live_drafts">Live English drafts</string>
+    <string name="voice_live_drafts_note">Extra request per phrase while speaking; keep off for OpenClaw (each request is an agent run).</string>
+    <string name="voice_watch_speech">Speak answers on the watch</string>
+    <string name="voice_watch_speech_note">The phone synthesizes the answer with Android TTS and streams it to the watch&#8217;s speaker as it appears on screen. Needs a watch board with a speaker and the updated watch firmware; turn off to only show the answer.</string>
+    <string name="voice_conversation">Conversation</string>
+    <string name="voice_conversation_value">conv:%1$s</string>
+    <string name="voice_new_conversation">New conversation</string>
+    <string name="voice_conversation_note">Sent as the OpenAI user field; OpenClaw keeps one session per conversation.</string>
+    <string name="voice_open_journal">Open journal</string>
+    <string name="voice_opencode_base">OpenCode server URL</string>
+    <string name="voice_opencode_base_hint">http://192.168.1.10:4096</string>
+    <string name="voice_opencode_key">Password or pairing token</string>
+    <string name="voice_opencode_key_hint">OPENCODE_PASSWORD or a pairing token</string>
+    <string name="voice_opencode_session">Session</string>
+    <string name="voice_opencode_none">Not selected</string>
+    <string name="voice_opencode_load">Load sessions</string>
+    <string name="voice_opencode_choose">Choose session</string>
+    <string name="voice_opencode_session_id">Session ID</string>
+    <string name="voice_opencode_session_id_hint">Pick from the list or paste an id</string>
+    <string name="voice_opencode_picker_title">Choose a session</string>
+    <string name="voice_opencode_no_sessions">No sessions found</string>
+    <string name="voice_opencode_note">On the computer: OPENCODE_PASSWORD=... opencode serve --hostname 0.0.0.0 --port 4096. Auth is HTTP Basic with username opencode; the password is OPENCODE_PASSWORD or a pairing token (opencode pair, or GET /auth/connect/&lt;code&gt; with Accept: application/json). Every question goes to the picked OpenCode session and its agent runs with that project’s context and tools.</string>
+    <string name="voice_opencode_note_security">Security: the OpenCode server can run commands and edit files on that computer. Keep it on a trusted LAN or VPN and never expose it to the internet.</string>
+</resources>

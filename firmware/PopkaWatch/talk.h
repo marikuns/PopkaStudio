@@ -110,6 +110,7 @@ static void wxv_agent();
 static void wxv_letgo();
 static void wxv_stop();
 static int wxv_failed();
+static bool wxv_speaking();
 static bool wxv_read(uint16_t &qseq, char *q, int &qn, bool &qdone, uint16_t &aseq, char *a, int &an, bool &adone);
 #else
 #define TK_VOICE 0
@@ -655,7 +656,7 @@ static void tk_tick(float dt) {
     for (int j = was; j < (int)M.crev && j < TK_ACHARS; j++) M.ct[j] = t;
   }
   if (M.ph == TP_ANSWER && M.na >= M.a_total && M.crev >= arrived && (!M.live || M.adone)) M.ph = TP_DONE, M.done_t = t, LOG("talk: answered\n");
-  if (M.ph == TP_DONE && t - M.done_t > 16) tk_leave(M);
+  if (M.ph == TP_DONE && t - M.done_t > 16 && !wxv_speaking()) tk_leave(M);  // (the answer's voice still playing stays on)
   // the voice (a soft demo voice while words are said)
   float lvT = 0;
   if (M.ph == TP_LISTEN && M.live) {

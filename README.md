@@ -87,6 +87,10 @@ The 1.8, 1.43C and 1.83 were added by [khromov](https://github.com/khromov), the
 
 **PopkaWatch for iPhone** sends the weather and the exact time to the AMOLED 2.06 and 1.75 over Bluetooth. You build it in Xcode with your own Apple ID, free. [How to install it](docs/iphone-app.md)
 
+## The Android app
+
+**PopkaWatch for Android** (Android 10+) is the same app for phones: weather and time to the watch, its battery and visits on the phone, the Agent by voice. Source in `android/` (Kotlin + Compose), built with Gradle and the Android command-line tools. [How to build and install it](docs/android-app.md)
+
 ## Support the project
 
 PopkaStudio is free, but the boards I add to it aren't. You can help through [GitHub Sponsors](https://github.com/sponsors/PopaSpinka), [Buy Me a Coffee](https://buymeacoffee.com/popaspinka) or [Boosty](https://boosty.to/popaspinka). [Subscribing on YouTube](https://www.youtube.com/@PopaSpinka?sub_confirmation=1) is free and helps too.
