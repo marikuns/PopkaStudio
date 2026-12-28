@@ -30,6 +30,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.popaspinka.popkawatch.model.AppModel
@@ -86,6 +87,7 @@ class PhoneLink(private val context: Context, private val model: AppModel) {
     private var rearmJob: Job? = null
     private var writeBusy = false
     private var textBusy = false
+    private var voiceWake: PowerManager.WakeLock? = null
     private var mtu = 23
     private var ready = false
     private var discoverStarted = false
@@ -375,6 +377,10 @@ class PhoneLink(private val context: Context, private val model: AppModel) {
         pieces = Assembler()
         voice?.cancel("link closed")
         voice = null
+        try {
+            if (voiceWake?.isHeld == true) voiceWake?.release()
+        } catch (_: Exception) {
+        }
         if (g != null) {
             try {
                 if (disconnect) g.disconnect()
@@ -410,6 +416,10 @@ class PhoneLink(private val context: Context, private val model: AppModel) {
         outbox.clear()
         textMsgs.clear()
         textPieces.clear()
+        try {
+            if (voiceWake?.isHeld == true) voiceWake?.release()
+        } catch (_: Exception) {
+        }
     }
 
     private fun begin(g: BluetoothGatt, dev: BluetoothDevice) {
@@ -502,6 +512,37 @@ class PhoneLink(private val context: Context, private val model: AppModel) {
     private fun clearText() {
         textMsgs.clear()
         textPieces.clear()
+        releaseVoiceWakeIfIdle()
+    }
+
+    // Keep the CPU awake while a question is recognized, answered (TTS), and its text + voice packets go out; the
+    // screen may be off and the app in the background. Released when the voice session is closed and all its queued
+    // messages have been written (10 minutes at most if something never acknowledges).
+    private fun acquireVoiceWake() {
+        if (voiceWake == null) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val wl = try {
+                pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PopkaWatch:voice")
+            } catch (_: Exception) {
+                null
+            }
+            wl?.setReferenceCounted(false)
+            voiceWake = wl
+        }
+        try {
+            voiceWake?.acquire(10 * 60 * 1000L)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseVoiceWakeIfIdle() {
+        if (voiceWake?.isHeld != true) return
+        if ((voice == null || voice?.closed == true) && textMsgs.isEmpty() && textPieces.isEmpty() && !textBusy) {
+            try {
+                voiceWake?.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun startVoice(g: BluetoothGatt) {
@@ -509,6 +550,7 @@ class PhoneLink(private val context: Context, private val model: AppModel) {
         // a new question: the last answer's words and its voice still queued must not reach the new session ('Z' would
         // end it, 'V' would speak the old answer while the finger listens)
         clearText()
+        acquireVoiceWake()
         // each session takes the settings as they are now (Settings → Agent)
         voice = VoiceSessionFactory.create(context, model.voiceConfig) { d ->
             main.post { if (gatt === g && started != null) sendText(d, g) }
@@ -528,7 +570,11 @@ class PhoneLink(private val context: Context, private val model: AppModel) {
         val ch = textChar ?: return
         val size = maxOf(20, mtu - 3)
         if (textPieces.isEmpty()) {
-            val msg = textMsgs.removeFirstOrNull() ?: return
+            val msg = textMsgs.removeFirstOrNull()
+            if (msg == null) {
+                releaseVoiceWakeIfIdle()
+                return
+            }
             textPieces.addAll(Pieces.split(msg, size))
         }
         if (textPieces.isEmpty()) return
@@ -743,6 +789,7 @@ class PhoneLink(private val context: Context, private val model: AppModel) {
                     Link.text -> {
                         textBusy = false
                         nextText(g)
+                        releaseVoiceWakeIfIdle()
                     }
                     Link.answer -> {
                         writeBusy = false

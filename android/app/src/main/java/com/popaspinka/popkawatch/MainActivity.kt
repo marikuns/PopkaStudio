@@ -33,6 +33,7 @@ import com.popaspinka.popkawatch.ble.WatchLinkService
 import com.popaspinka.popkawatch.model.AndroidSpeechMlKit
 import com.popaspinka.popkawatch.model.SttEngine
 import com.popaspinka.popkawatch.model.VoiceJournal
+import com.popaspinka.popkawatch.model.WatchSpeech
 import com.popaspinka.popkawatch.ui.DeveloperScreen
 import com.popaspinka.popkawatch.ui.FirstRunScreen
 import com.popaspinka.popkawatch.ui.HintToast
@@ -72,8 +73,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        app.model.opened()
+        val m = app.model
+        m.opened()
         syncMicService()
+        // Warm the speech + TTS service bindings every time the app becomes visible: background voice sessions then
+        // reuse them instead of a refused background bindService.
+        lifecycleScope.launch {
+            val cfg = m.voiceConfig
+            if (cfg.stt == SttEngine.ANDROID && cfg.androidOnDevice) {
+                val result = try {
+                    AndroidSpeechMlKit.prepare(cfg.language)
+                } catch (e: Exception) {
+                    "error: ${e.message ?: e.javaClass.simpleName}"
+                }
+                VoiceJournal.add("info", "Android speech model: $result")
+            }
+            if (cfg.watchSpeech) {
+                val result = try {
+                    WatchSpeech.warm(applicationContext, cfg.language)
+                } catch (e: Exception) {
+                    "error: ${e.message ?: e.javaClass.simpleName}"
+                }
+                VoiceJournal.add("info", "Watch speech engine: $result")
+            }
+        }
     }
 
     override fun onStop() {
@@ -142,7 +165,8 @@ private fun AppRoot() {
     LaunchedEffect(voiceStt, androidMlKit) {
         (activity as? MainActivity)?.syncMicService()
     }
-    // Android speech recognition (ML Kit): check / download the language model ahead of the first voice question
+    // Android speech recognition (ML Kit): check / download the language model and keep its client bound & warmed
+    // while the app is visible, so a voice question from the background reuses the existing service connection
     val speechLang = model.voiceConfig.language
     LaunchedEffect(voiceStt, androidMlKit, speechLang) {
         if (voiceStt == SttEngine.ANDROID && androidMlKit) {
@@ -152,6 +176,19 @@ private fun AppRoot() {
                 "error: ${e.message ?: e.javaClass.simpleName}"
             }
             VoiceJournal.add("info", "Android speech model: $result")
+        }
+    }
+    // Same for the watch speaker's TTS engine: bind it while the app is visible; synthesizing later in the
+    // background then uses the existing bound engine (Android refuses a fresh background bindService on this phone)
+    val watchSpeechOn = model.voiceConfig.watchSpeech
+    LaunchedEffect(watchSpeechOn, speechLang) {
+        if (watchSpeechOn) {
+            val result = try {
+                WatchSpeech.warm(ctx.applicationContext, speechLang)
+            } catch (e: Exception) {
+                "error: ${e.message ?: e.javaClass.simpleName}"
+            }
+            VoiceJournal.add("info", "Watch speech engine: $result")
         }
     }
 

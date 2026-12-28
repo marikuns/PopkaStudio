@@ -8,8 +8,9 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -211,113 +212,183 @@ object WatchAudio {
             ((b[at + 3].toInt() and 0xFF) shl 24)
 }
 
-// Android TextToSpeech: synthesize the answer to a WAV and turn it into the watch's voice packets. One instance per
-// answer; cancel() stops a synthesis in progress when the watch left.
-class WatchSpeech(private val context: Context) {
+// Android TextToSpeech, one engine for the whole process. It is created and bound to the TTS service while the app
+// is visible (warm()), so an answer synthesized after the app was sent to the background does not need a fresh
+// bindService() from the background (which this phone refuses), and the engine stays ready between answers.
+object WatchSpeechEngine {
+    private val mutex = Mutex()
     @Volatile private var tts: TextToSpeech? = null
-    @Volatile private var cancelled = false
-    private var initWait: CompletableDeferred<Int>? = null
-    private var doneWait: CompletableDeferred<Boolean>? = null
+    @Volatile private var initWait: CompletableDeferred<Int>? = null
+    @Volatile private var doneWait: CompletableDeferred<Boolean>? = null
+    @Volatile private var activeToken: Any? = null
+    @Volatile private var cancelRequested = false
 
-    fun cancel() {
-        cancelled = true
-        try {
-            initWait?.complete(TextToSpeech.ERROR)
-        } catch (_: Exception) {
-        }
-        try {
-            doneWait?.complete(false)
-        } catch (_: Exception) {
-        }
-        try {
-            tts?.stop()
-        } catch (_: Exception) {
+    fun cancel(token: Any) {
+        if (activeToken === token) {
+            cancelRequested = true
+            try {
+                initWait?.complete(TextToSpeech.ERROR)
+            } catch (_: Exception) {
+            }
+            try {
+                doneWait?.complete(false)
+            } catch (_: Exception) {
+            }
+            try {
+                tts?.stop()
+            } catch (_: Exception) {
+            }
         }
     }
 
-    suspend fun synthesize(text: String, fallbackLanguage: String): WatchSpeechAudio {
+    private suspend fun ensure(context: Context): TextToSpeech = withContext(Dispatchers.Main.immediate) {
+        if (cancelRequested) throw java.util.concurrent.CancellationException("cancelled")
+        tts?.let { return@withContext it }
+        val init = CompletableDeferred<Int>()
+        initWait = init
+        val engine = TextToSpeech(context.applicationContext) { status -> init.complete(status) }
+        val status = try {
+            withTimeout(8_000) { init.await() }
+        } catch (e: TimeoutCancellationException) {
+            initWait = null
+            try {
+                engine.shutdown()
+            } catch (_: Exception) {
+            }
+            throw IOException("TTS did not start")
+        }
+        initWait = null
+        if (cancelRequested) {
+            try {
+                engine.shutdown()
+            } catch (_: Exception) {
+            }
+            throw java.util.concurrent.CancellationException("cancelled")
+        }
+        if (status != TextToSpeech.SUCCESS) {
+            try {
+                engine.shutdown()
+            } catch (_: Exception) {
+            }
+            throw IOException("TTS unavailable")
+        }
+        tts = engine
+        engine
+    }
+
+    // Called while the app is visible: bind the engine and select the language once; it stays bound afterwards.
+    suspend fun warm(context: Context, language: String): String {
+        return mutex.withLock {
+            try {
+                val engine = ensure(context)
+                val loc = Locale.forLanguageTag(language.trim().replace('_', '-').ifBlank { "ru-RU" })
+                val res = withContext(Dispatchers.Main.immediate) {
+                    var r = engine.setLanguage(loc)
+                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        r = engine.setLanguage(Locale.US)
+                    }
+                    r
+                }
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) "bound, language missing"
+                else "ready"
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "error: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
+    suspend fun synthesize(
+        context: Context,
+        token: Any,
+        isCancelled: () -> Boolean,
+        text: String,
+        fallbackLanguage: String,
+    ): WatchSpeechAudio {
         val clean = WatchAudio.cleanForSpeech(text)
         if (clean.isBlank()) throw IOException("empty answer")
         val locale = WatchAudio.localeFor(clean, fallbackLanguage)
         val file = File(context.cacheDir, "watch-speech-${System.nanoTime()}.wav")
-        val init = CompletableDeferred<Int>()
-        val done = CompletableDeferred<Boolean>()
-        initWait = init
-        doneWait = done
-        try {
-            val engine = withContext(Dispatchers.Main.immediate) {
-                TextToSpeech(context.applicationContext) { status -> init.complete(status) }
-            }
-            tts = engine
-            val initStatus = try {
-                withTimeout(8_000) { init.await() }
-            } catch (e: TimeoutCancellationException) {
-                throw IOException("TTS did not start")
-            }
-            if (cancelled) throw java.util.concurrent.CancellationException("cancelled")
-            if (initStatus != TextToSpeech.SUCCESS) throw IOException("TTS unavailable")
-            val id = "watch-${System.nanoTime()}"
-            withContext(Dispatchers.Main.immediate) {
-                var lang = engine.setLanguage(locale)
-                if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    val fb = Locale.forLanguageTag(fallbackLanguage.trim().replace('_', '-').ifBlank { "en-US" })
-                    if (fb != locale) lang = engine.setLanguage(fb)
-                }
-                if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    throw IOException("TTS language ${locale.toLanguageTag()} is not installed")
-                }
-                engine.setSpeechRate(1.0f)
-                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) {
-                        if (utteranceId == id) done.complete(true)
-                    }
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        if (utteranceId == id) done.complete(false)
-                    }
-
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        if (utteranceId == id) done.complete(false)
-                    }
-                })
-                val r = engine.synthesizeToFile(clean, null, file, id)
-                if (r != TextToSpeech.SUCCESS) throw IOException("TTS synthesize failed ($r)")
-            }
-            val ok = try {
-                withTimeout(15_000) { done.await() }
-            } catch (e: TimeoutCancellationException) {
-                throw IOException("TTS timed out")
-            }
-            if (!ok) throw IOException("TTS synthesis failed")
-            if (cancelled) throw java.util.concurrent.CancellationException("cancelled")
-            val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-            val wav = WatchAudio.parseWav(bytes) ?: throw IOException("TTS wrote no PCM WAV")
-            val pcm = WatchAudio.toMono16k(wav)
-            if (pcm.size < 1600) throw IOException("TTS audio is too short")
-            return WatchSpeechAudio(WatchAudio.encodePackets(pcm), pcm.size / 16000.0, locale)
-        } finally {
-            initWait = null
-            doneWait = null
-            val engine = tts
-            tts = null
-            if (engine != null) {
-                withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    try {
-                        engine.stop()
-                    } catch (_: Exception) {
-                    }
-                    try {
-                        engine.shutdown()
-                    } catch (_: Exception) {
-                    }
-                }
-            }
+        return mutex.withLock {
+            if (isCancelled()) throw java.util.concurrent.CancellationException("cancelled")
+            activeToken = token
+            cancelRequested = false
+            val done = CompletableDeferred<Boolean>()
+            doneWait = done
             try {
-                file.delete()
-            } catch (_: Exception) {
+                val engine = ensure(context)
+                val id = "watch-${System.nanoTime()}"
+                withContext(Dispatchers.Main.immediate) {
+                    if (cancelRequested || isCancelled()) throw java.util.concurrent.CancellationException("cancelled")
+                    var lang = engine.setLanguage(locale)
+                    if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        val fb = Locale.forLanguageTag(fallbackLanguage.trim().replace('_', '-').ifBlank { "en-US" })
+                        if (fb != locale) lang = engine.setLanguage(fb)
+                    }
+                    if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        throw IOException("TTS language ${locale.toLanguageTag()} is not installed")
+                    }
+                    engine.setSpeechRate(1.0f)
+                    engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+
+                        override fun onDone(utteranceId: String?) {
+                            if (utteranceId == id) done.complete(true)
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            if (utteranceId == id) done.complete(false)
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            if (utteranceId == id) done.complete(false)
+                        }
+                    })
+                    val r = engine.synthesizeToFile(clean, null, file, id)
+                    if (r != TextToSpeech.SUCCESS) throw IOException("TTS synthesize failed ($r)")
+                }
+                val ok = try {
+                    withTimeout(15_000) { done.await() }
+                } catch (e: TimeoutCancellationException) {
+                    throw IOException("TTS timed out")
+                }
+                if (cancelRequested || isCancelled()) throw java.util.concurrent.CancellationException("cancelled")
+                if (!ok) throw IOException("TTS synthesis failed")
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                val wav = WatchAudio.parseWav(bytes) ?: throw IOException("TTS wrote no PCM WAV")
+                val pcm = WatchAudio.toMono16k(wav)
+                if (pcm.size < 1600) throw IOException("TTS audio is too short")
+                WatchSpeechAudio(WatchAudio.encodePackets(pcm), pcm.size / 16000.0, locale)
+            } finally {
+                doneWait = null
+                if (activeToken === token) activeToken = null
+                cancelRequested = false
+                try {
+                    file.delete()
+                } catch (_: Exception) {
+                }
             }
         }
+    }
+}
+
+// One answer's handle on the shared engine: cancel() stops this answer's synthesis if it is the active one.
+class WatchSpeech(private val context: Context) {
+    private val token = Any()
+    @Volatile private var cancelled = false
+
+    fun cancel() {
+        cancelled = true
+        WatchSpeechEngine.cancel(token)
+    }
+
+    suspend fun synthesize(text: String, fallbackLanguage: String): WatchSpeechAudio =
+        WatchSpeechEngine.synthesize(context, token, { cancelled }, text, fallbackLanguage)
+
+    companion object {
+        suspend fun warm(context: Context, language: String): String =
+            WatchSpeechEngine.warm(context, language)
     }
 }

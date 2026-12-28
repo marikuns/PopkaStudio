@@ -28,14 +28,12 @@ import androidx.core.content.ContextCompat
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.audio.AudioSource
-import com.google.mlkit.genai.speechrecognition.SpeechRecognition
-import com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions
 import com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse
-import com.google.mlkit.genai.speechrecognition.speechRecognizerOptions
 import com.google.mlkit.genai.speechrecognition.speechRecognizerRequest
 import com.google.mlkit.genai.speechrecognition.SpeechRecognizer as MlSpeechRecognizer
 import com.popaspinka.popkawatch.ble.WatchLinkService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +41,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -1067,60 +1066,75 @@ private class AndroidSpeechSession(context: Context, cfg: VoiceConfig, send: (By
             val source = AudioSource.fromPfd(read, AudioSource.Mode.STREAMING)
             audioSource = source
             val lang = cfg.language.ifBlank { "ru-RU" }
-            val loc = Locale.forLanguageTag(lang.replace('_', '-'))
-            val options = speechRecognizerOptions {
-                locale = loc
-                preferredMode = SpeechRecognizerOptions.Mode.MODE_BASIC
+            // The shared client was created/warmed in the foreground; keep it bound (never close() it here) so a
+            // background question reuses the existing service connection.
+            val client = AndroidSpeechMlKit.client(lang)
+            if (client == null) {
+                fail("Android speech: ML Kit is not available")
+                return
             }
-            val client = SpeechRecognition.getClient(options)
             mlClient = client
             logLine("ML Kit speech opened ($lang)")
             journal("info", "Android speech opened (ML Kit basic, $lang)")
             mlJob = scope.launch {
-                try {
-                    when (val status = client.checkStatus()) {
-                        FeatureStatus.AVAILABLE -> Unit
-                        FeatureStatus.DOWNLOADABLE -> {
-                            journal("info", "Android speech: downloading the on-device language model…")
-                            var ok = false
-                            client.download().collect { st ->
-                                when (st) {
-                                    is DownloadStatus.DownloadCompleted -> ok = true
-                                    is DownloadStatus.DownloadFailed ->
-                                        throw IOException("model download failed: ${st.e.message ?: st.e.errorCode}")
-                                    else -> Unit
+                AndroidSpeechMlKit.sessionLock.withLock {
+                    var completed = false
+                    try {
+                        if (!AndroidSpeechMlKit.isWarmed(lang)) {
+                            when (val status = client.checkStatus()) {
+                                FeatureStatus.AVAILABLE -> Unit
+                                FeatureStatus.DOWNLOADABLE -> {
+                                    journal("info", "Android speech: downloading the on-device language model…")
+                                    var ok = false
+                                    client.download().collect { st ->
+                                        when (st) {
+                                            is DownloadStatus.DownloadCompleted -> ok = true
+                                            is DownloadStatus.DownloadFailed ->
+                                                throw IOException("model download failed: ${st.e.message ?: st.e.errorCode}")
+                                            else -> Unit
+                                        }
+                                    }
+                                    if (!ok) throw IOException("model download did not complete")
                                 }
+                                FeatureStatus.DOWNLOADING ->
+                                    throw IOException("language model is still downloading — try again in a minute")
+                                else ->
+                                    throw IOException("on-device speech model unavailable (update Speech Services by Google or turn ML Kit off)")
                             }
-                            if (!ok) throw IOException("model download did not complete")
+                            if (closed) return@withLock
+                            runCatching { client.warmup() }
+                            AndroidSpeechMlKit.markWarmed(lang)
                         }
-                        FeatureStatus.DOWNLOADING ->
-                            throw IOException("language model is still downloading — try again in a minute")
-                        else ->
-                            throw IOException("on-device speech model unavailable (update Speech Services by Google or turn ML Kit off)")
-                    }
-                    if (closed) return@launch
-                    runCatching { client.warmup() }
-                    if (closed) return@launch
-                    mlStarted = true
-                    val request = speechRecognizerRequest { this.audioSource = source }
-                    client.startRecognition(request).collect { resp ->
-                        if (closed) return@collect
-                        when (resp) {
-                            is SpeechRecognizerResponse.PartialTextResponse -> onMlPartial(resp.text)
-                            is SpeechRecognizerResponse.FinalTextResponse -> onMlFinal(resp.text)
-                            is SpeechRecognizerResponse.ErrorResponse -> {
-                                val e = resp.e
-                                throw IOException(e.message ?: "error ${e.errorCode}")
+                        if (closed) return@withLock
+                        mlStarted = true
+                        val request = speechRecognizerRequest { this.audioSource = source }
+                        client.startRecognition(request).collect { resp ->
+                            if (closed) return@collect
+                            when (resp) {
+                                is SpeechRecognizerResponse.PartialTextResponse -> onMlPartial(resp.text)
+                                is SpeechRecognizerResponse.FinalTextResponse -> onMlFinal(resp.text)
+                                is SpeechRecognizerResponse.ErrorResponse -> {
+                                    val e = resp.e
+                                    throw IOException(e.message ?: "error ${e.errorCode}")
+                                }
+                                is SpeechRecognizerResponse.CompletedResponse -> finalizeMl()
+                                else -> Unit
                             }
-                            is SpeechRecognizerResponse.CompletedResponse -> finalizeMl()
-                            else -> Unit
+                        }
+                        completed = true
+                        if (!closed) finalizeMl()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AndroidSpeechMlKit.markCold(lang)
+                        if (!closed) fail("Android speech: ${e.message ?: e.javaClass.simpleName}")
+                    } finally {
+                        if (!completed && mlStarted) {
+                            withContext(NonCancellable) {
+                                try { client.stopRecognition() } catch (_: Exception) { }
+                            }
                         }
                     }
-                    if (!closed) finalizeMl()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (!closed) fail("Android speech: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
         } catch (e: Exception) {
@@ -1337,19 +1351,13 @@ private class AndroidSpeechSession(context: Context, cfg: VoiceConfig, send: (By
         recognizer = null
         try { readFd?.close() } catch (_: Exception) { }
         readFd = null
-        // ML Kit
+        // ML Kit: the client is shared and stays bound; only this session's recognition is stopped (the job's
+        // finally calls stopRecognition under the session lock)
         try { mlJob?.cancel() } catch (_: Exception) { }
         mlJob = null
         try { audioSource?.close() } catch (_: Exception) { }
         audioSource = null
-        val client = mlClient
         mlClient = null
-        if (client != null) {
-            scope.launch {
-                try { client.stopRecognition() } catch (_: Exception) { }
-                try { client.close() } catch (_: Exception) { }
-            }
-        }
     }
 }
 
